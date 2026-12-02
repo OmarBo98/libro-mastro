@@ -104,6 +104,16 @@
   .balance-divider{height:1px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 12px);margin:14px 0;}
   .balance-total .balance-value{font-size:26px;font-weight:600;}
 
+  .period-bar{display:flex;align-items:center;gap:8px;margin:14px 0 0;}
+  .period-nav{width:34px;height:34px;flex-shrink:0;border:1px solid var(--line);background:var(--paper-card);border-radius:50%;font-size:18px;line-height:1;color:var(--ink);}
+  .period-nav:disabled{opacity:.35;}
+  .period-nav[hidden]{display:none;}
+  .period-label{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;line-height:1.2;}
+  .period-label b{font-family:var(--font-display);font-size:16px;}
+  .period-label small{font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.06em;}
+  .period-all{border:1px solid var(--line);background:var(--paper-card);border-radius:20px;font-size:12px;padding:7px 11px;color:var(--ink-soft);white-space:nowrap;}
+  .period-all.on{border-color:var(--gold);background:var(--gold-soft);color:var(--ink);font-weight:600;}
+
   /* ---------- Action buttons ---------- */
   .action-row{display:flex;gap:10px;margin-bottom:22px;}
   .action-btn{
@@ -551,6 +561,12 @@
 
   <main>
     <div class="page" id="page-dashboard">
+      <div class="period-bar" data-period-bar>
+        <button type="button" class="period-nav" data-pnav="-1" aria-label="Mese precedente">‹</button>
+        <span class="period-label"><b data-plabel></b><small data-psub></small></span>
+        <button type="button" class="period-nav" data-pnav="1" aria-label="Mese successivo">›</button>
+        <button type="button" class="period-all" data-pall>Vista globale</button>
+      </div>
       <section class="balance-card" id="balanceCard">
         <div class="balance-row">
           <div class="balance-item income">
@@ -625,6 +641,12 @@
     <div class="page hidden" id="page-charts">
       <h2 class="page-title">Analisi in percentuale</h2>
       <p class="page-note">Come si distribuiscono le tue entrate e uscite tra le categorie.</p>
+      <div class="period-bar" data-period-bar>
+        <button type="button" class="period-nav" data-pnav="-1" aria-label="Mese precedente">‹</button>
+        <span class="period-label"><b data-plabel></b><small data-psub></small></span>
+        <button type="button" class="period-nav" data-pnav="1" aria-label="Mese successivo">›</button>
+        <button type="button" class="period-all" data-pall>Vista globale</button>
+      </div>
 
       <div class="chart-block">
         <h3>Uscite per categoria</h3>
@@ -938,7 +960,7 @@
 
   var EXPENSE_CATEGORIES = ['Groceries','Cibo fuori','Abbigliamento','Svago e Sport','Articoli per la casa','Affitto','Utenze','Regali e cose offerte','Contribuzioni','Viaggi','Parcheggi','Benzina','Costi dell\'auto','Imprevisti','Abbonamenti','Salute'];
   var INCOME_CATEGORIES = ['Stipendio','Roy','Trading'];
-  var ACCOUNTS = ['BCC','BBVA','Contanti','Arangio','Traderepublic','Wise','PuPrime','Revolut','RevPoints','Buddybank','PayPal','Amex'];
+  var ACCOUNTS = ['BCC','BBVA','Contanti','Arangio','Traderepublic','Wise','PuPrime','Revolut','RevPoints','Buddybank','PayPal','ING','Amex'];
   var CATEGORY_COLORS = {
     'Groceries':'#1F6F54','Cibo fuori':'#A83E2C','Abbigliamento':'#B8973E','Svago e Sport':'#3E6B8A',
     'Articoli per la casa':'#7C5C3E','Affitto':'#5C4A78','Utenze':'#2F8F8F','Regali e cose offerte':'#C97A3D',
@@ -1046,9 +1068,45 @@
   }
 
   /* ---------- totals ---------- */
+  /* ---------- periodo mostrato: il mese in corso (si azzera da solo ogni 1° del mese) o tutto ---------- */
+  var viewAll = false, viewMonth = null; /* null = mese in corso */
+  function currentMonthKey(){ var d = new Date(); return monthKey(d.getFullYear(), d.getMonth() + 1); }
+  function activeMonth(){ return viewMonth || currentMonthKey(); }
+  function inView(t){ return viewAll || (t.date && t.date.slice(0, 7) === activeMonth()); }
+  function viewTx(){ return viewAll ? state.transactions : state.transactions.filter(inView); }
+  function shiftMonth(key, n){ var p = key.split('-'); var d = new Date(+p[0], +p[1] - 1 + n, 1); return monthKey(d.getFullYear(), d.getMonth() + 1); }
+  function renderPeriodBars(){
+    var cur = currentMonthKey(), m = activeMonth();
+    document.querySelectorAll('[data-period-bar]').forEach(function(bar){
+      bar.querySelector('[data-plabel]').textContent = viewAll ? 'Tutti i movimenti' : monthLabel(m);
+      bar.querySelector('[data-psub]').textContent = viewAll ? 'vista globale' : (m === cur ? 'mese in corso' : (m < cur ? 'mese passato' : 'mese futuro'));
+      bar.querySelectorAll('[data-pnav]').forEach(function(b){ b.hidden = viewAll; });
+      var all = bar.querySelector('[data-pall]');
+      all.textContent = viewAll ? 'Vista per mese' : 'Vista globale';
+      all.classList.toggle('on', viewAll);
+    });
+  }
+  function initPeriodBars(){
+    document.querySelectorAll('[data-period-bar]').forEach(function(bar){
+      bar.addEventListener('click', function(e){
+        var nav = e.target.getAttribute && e.target.getAttribute('data-pnav');
+        if(nav){ var k = shiftMonth(activeMonth(), +nav); viewMonth = k === currentMonthKey() ? null : k; }
+        else if(e.target.hasAttribute && e.target.hasAttribute('data-pall')){ viewAll = !viewAll; if(!viewAll) viewMonth = null; }
+        else return;
+        renderAll();
+        if(!document.getElementById('page-charts').classList.contains('hidden')) renderCharts();
+      });
+    });
+    /* app lasciata aperta: al cambio di mese la vista passa da sola al mese nuovo */
+    var lastKey = currentMonthKey();
+    function checkMonth(){ var k = currentMonthKey(); if(k !== lastKey){ lastKey = k; if(!viewMonth){ renderAll(); } } }
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden) checkMonth(); });
+    setInterval(checkMonth, 60000);
+  }
+
   function computeTotals(){
     var totalIncome = 0, totalExpense = 0;
-    state.transactions.forEach(function(t){
+    viewTx().forEach(function(t){
       if(t.type === 'transfer') return;
       if(t.type === 'income') totalIncome += t.amount;
       else totalExpense += t.personalAmount;
@@ -1057,10 +1115,12 @@
   }
   function computeCategoryBreakdown(type){
     var map = {};
-    state.transactions.filter(function(t){ return t.type === type; }).forEach(function(t){
+    viewTx().filter(function(t){ return t.type === type; }).forEach(function(t){
       var val = type === 'expense' ? t.personalAmount : t.amount;
       map[t.category] = (map[t.category] || 0) + val;
     });
+    /* una categoria coperta del tutto dai rimborsi non entra nella torta */
+    Object.keys(map).forEach(function(k){ if(!(map[k] > 0.005)) delete map[k]; });
     return map;
   }
 
@@ -1341,7 +1401,8 @@
       return;
     }
     var filtering = txFilterActive();
-    var shown = filtering ? state.transactions.filter(txMatches) : state.transactions;
+    /* la ricerca cerca in tutti i movimenti; senza ricerca vedi il periodo scelto sopra */
+    var shown = filtering ? state.transactions.filter(txMatches) : viewTx();
     if(filtering){
       var sIn = 0, sOut = 0, sRef = 0;
       shown.forEach(function(t){
@@ -1358,7 +1419,13 @@
         listEl.innerHTML = '<div class="empty-state">Nessun movimento corrisponde alla ricerca.</div>';
         return;
       }
-    } else sumEl.hidden = true;
+    } else {
+      sumEl.hidden = true;
+      if(!shown.length){
+        listEl.innerHTML = '<div class="empty-state">Nessun movimento ' + (viewAll ? 'registrato.' : 'in ' + monthLabel(activeMonth()).toLowerCase() + '.') + '<br>Aggiungi una spesa o un\'entrata, oppure guarda la vista globale.</div>';
+        return;
+      }
+    }
     var groups = {};
     shown.forEach(function(t){
       var key = t.date.slice(0,7);
@@ -1606,6 +1673,7 @@
   }
 
   function renderAll(){
+    renderPeriodBars();
     renderBalance();
     renderRecurring();
     renderTransactions();
@@ -1837,6 +1905,7 @@
 
   /* ---------- wiring ---------- */
   initTxSearch();
+  initPeriodBars();
   document.getElementById('btnAddExpense').addEventListener('click', function(){ openModal('expense'); });
   document.getElementById('btnAddIncome').addEventListener('click', function(){ openModal('income'); });
   document.getElementById('btnCancel').addEventListener('click', closeModal);

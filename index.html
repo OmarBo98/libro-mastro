@@ -114,6 +114,25 @@
   .period-all{border:1px solid var(--line);background:var(--paper-card);border-radius:20px;font-size:12px;padding:7px 11px;color:var(--ink-soft);white-space:nowrap;}
   .period-all.on{border-color:var(--gold);background:var(--gold-soft);color:var(--ink);font-weight:600;}
 
+  .mcheck{background:var(--paper-card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:0 0 18px;}
+  .mcheck h3{font-family:var(--font-display);font-size:15px;margin:0 0 2px;}
+  .mcheck-sub{font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;line-height:1.45;}
+  .mcheck-alert{background:var(--gold-soft);border:1px solid var(--gold);border-radius:var(--radius-sm);padding:9px 11px;font-size:13px;line-height:1.4;margin:0 0 10px;}
+  .mcheck-wrap{overflow-x:auto;margin:0 -4px;}
+  .mcheck table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .mcheck th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-faint);font-weight:500;text-align:right;padding:4px 4px 6px;white-space:nowrap;}
+  .mcheck th:first-child,.mcheck td:first-child{text-align:left;}
+  .mcheck td{padding:6px 4px;border-top:1px dashed var(--line);text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .mcheck td:first-child{font-family:inherit;font-weight:500;}
+  .mcheck td small{display:block;font-size:10px;color:var(--ink-faint);font-family:var(--font-mono);white-space:normal;line-height:1.3;}
+  .mcheck th,.mcheck td{padding-left:3px;padding-right:3px;}
+  .mcheck tr.tot td{font-weight:700;border-top:1px solid var(--ink-faint);}
+  .mcheck .ok{color:var(--income);}
+  .mcheck .bad{color:var(--expense);}
+  .mcheck .wait{color:var(--ink-faint);font-family:inherit;font-style:italic;}
+  .mcheck details{margin-top:12px;border-top:1px dashed var(--line);padding-top:8px;}
+  .mcheck summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-soft);}
+  .mcheck-hist h4{font-size:13px;margin:12px 0 4px;}
   .acc-new{margin:0 0 14px;}
   .acc-new-btn{width:100%;padding:11px;border:1.5px dashed var(--gold);border-radius:var(--radius);background:var(--paper-card);font-size:14px;font-weight:600;color:var(--ink);}
   .acc-new-btn:hover{background:var(--gold-soft);}
@@ -684,6 +703,8 @@
         </div>
       </section>
 
+      <section class="mcheck" id="monthlyCheck"></section>
+
       <div class="acc-new">
         <button type="button" class="acc-new-btn" id="btnNewAccount">＋ Nuovo conto</button>
         <form class="acc-new-form" id="newAccountForm" hidden>
@@ -1184,6 +1205,27 @@
     return (m && typeof m.value === 'number') ? m : { value: 0, date: '0000-00-00', at: '' };
   }
   function manualBalance(name){ return manualRecord(name).value; }
+  function todayIso(){ var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  /* ogni saldo scritto da te finisce anche nello storico settings.manualLog, che serve al confronto mensile */
+  function ensureManualLog(){
+    state.settings = state.settings || {};
+    if(Array.isArray(state.settings.manualLog)) return state.settings.manualLog;
+    var log = [];
+    var man = state.settings.manual || {};
+    Object.keys(man).forEach(function(a){
+      if(man[a] && typeof man[a].value === 'number' && man[a].date > '0000-00-00') log.push({ a: a, v: man[a].value, d: man[a].date, at: man[a].at || '' });
+    });
+    state.settings.manualLog = log;
+    return log;
+  }
+  function setManual(acc, value){
+    var now = new Date();
+    state.settings = state.settings || {};
+    state.settings.manual = state.settings.manual || {};
+    var rec = { value: r2(value), date: todayIso(), at: now.toISOString() };
+    state.settings.manual[acc] = rec;
+    ensureManualLog().push({ a: acc, v: rec.value, d: rec.date, at: rec.at });
+  }
   function txAfterManual(t, m){
     return t.date > m.date || (t.date === m.date && (t.createdAt || '') > (m.at || ''));
   }
@@ -1632,7 +1674,106 @@
     return '<span class="acc-diff ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓ coincide' : 'diff. ' + (diff > 0 ? '+' : '') + fmtEUR(diff)) + '</span>';
   }
   function signedEUR(x){ return (x > 0.004 ? '+' : x < -0.004 ? '−' : '') + fmtEUR(Math.abs(x)); }
+
+  /* ---------- confronto mensile: saldo scritto da te contro saldo calcolato ----------
+     Punto di partenza: i saldi scritti da te il 13/12/2026. Ogni 1° del mese il calcolato è
+     il saldo scritto al confronto precedente + i movimenti registrati da allora; lo confronti
+     col saldo che scrivi tu in quel mese (il primo che scrivi dal giorno 1 in poi).
+     I movimenti del giorno in cui scrivi un saldo si considerano già compresi in quel saldo. */
+  var CHECK_START = '2026-12-13';
+  function firstOfNextMonth(iso){ var p = iso.split('-'); var d = new Date(+p[0], +p[1], 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-01'; }
+  function checkPoints(){
+    var pts = [CHECK_START], t = todayIso(), next = firstOfNextMonth(CHECK_START);
+    while(next <= t){ pts.push(next); next = firstOfNextMonth(next); }
+    return { points: pts, next: next };
+  }
+  function logFor(acc){ return ensureManualLog().filter(function(e){ return e.a === acc; }).sort(function(x, y){ return x.d < y.d ? -1 : x.d > y.d ? 1 : (x.at < y.at ? -1 : 1); }); }
+  function movementsBetween(acc, afterDate, uptoDate){
+    var s = 0;
+    state.transactions.forEach(function(t){ if(t.date > afterDate && t.date <= uptoDate) s += txAccountEffect(t, acc); });
+    return r2(s);
+  }
+  function computeMonthlyChecks(){
+    var cp = checkPoints(), today = todayIso();
+    var periods = []; /* uno per ogni 1° del mese già arrivato */
+    /* solo i conti che hanno un saldo diverso da zero o movimenti dal punto di partenza */
+    var accs = ACCOUNTS.filter(function(a){
+      var lg = logFor(a);
+      return lg.some(function(e){ return Math.abs(e.v) > 0.004 || e.d > CHECK_START; }) ||
+        state.transactions.some(function(t){ return t.date > CHECK_START && txAccountEffect(t, a); });
+    });
+    var base = {};
+    accs.forEach(function(a){
+      var before = logFor(a).filter(function(e){ return e.d <= CHECK_START; });
+      var last = before[before.length - 1];
+      base[a] = last ? { v: last.v, d: last.d, written: true } : null;
+    });
+    for(var k = 1; k < cp.points.length; k++){
+      var day1 = cp.points[k], monthEnd = firstOfNextMonth(day1);
+      var rows = [];
+      accs.forEach(function(a){
+        var b = base[a];
+        var w = logFor(a).filter(function(e){ return e.d >= day1 && e.d < monthEnd; })[0];
+        var upto = w ? w.d : day1;
+        var calc = b ? r2(b.v + movementsBetween(a, b.d, upto)) : null;
+        rows.push({ a: a, base: b, calc: calc, actual: w ? w.v : null, actualDate: w ? w.d : null, diff: (w && calc != null) ? r2(w.v - calc) : null });
+        base[a] = w ? { v: w.v, d: w.d, written: true } : (calc != null ? { v: calc, d: day1, written: false } : null);
+      });
+      periods.push({ day1: day1, from: cp.points[k - 1], rows: rows });
+    }
+    /* periodo in corso, fino al prossimo 1° del mese */
+    var open = accs.map(function(a){
+      var b = base[a];
+      return { a: a, base: b, calc: b ? r2(b.v + movementsBetween(a, b.d, today)) : null };
+    });
+    return { periods: periods, open: open, next: cp.next, today: today };
+  }
+  function renderMonthlyCheck(){
+    var box = document.getElementById('monthlyCheck');
+    if(!box) return;
+    var mc = computeMonthlyChecks();
+    var cell = function(v){ return v == null ? '<span class="wait">–</span>' : fmtEUR(v); };
+    var diffCell = function(d){ return d == null ? '<span class="wait">da scrivere</span>' : '<span class="' + (Math.abs(d) < 0.005 ? 'ok' : 'bad') + '">' + (Math.abs(d) < 0.005 ? '✓' : signedEUR(d)) + '</span>'; };
+    var baseCell = function(b){ return b ? fmtEUR(b.v) + '<small>' + (b.written ? 'scritto ' : 'calcolato ') + fmtDateIt(b.d) + '</small>' : '<span class="wait">–</span>'; };
+    var calcCell = function(c, b){ return c == null ? '<span class="wait">–</span>' : fmtEUR(c) + '<small>da ' + fmtEUR(b.v) + '<br>del ' + fmtDateIt(b.d).replace(/ \d{4}$/, '') + '</small>'; };
+    function periodTable(p){
+      var tb = 0, tc = 0, ta = 0, missing = 0;
+      var body = p.rows.map(function(r){
+        if(r.base) tb += r.base.v;
+        if(r.calc != null) tc += r.calc;
+        if(r.actual != null) ta += r.actual; else if(r.calc != null) missing++;
+        return '<tr><td>' + escapeHtml(r.a) + '</td><td>' + (r.actual != null ? fmtEUR(r.actual) + '<small>' + fmtDateIt(r.actualDate).replace(/ \d{4}$/, '') + '</small>' : '<span class="wait">da scrivere</span>') + '</td><td>' + calcCell(r.calc, r.base) + '</td><td>' + diffCell(r.diff) + '</td></tr>';
+      }).join('');
+      var tot = '<tr class="tot"><td>Totale</td><td>' + (missing ? '<span class="wait">mancano ' + missing + '</span>' : fmtEUR(ta)) + '</td><td>' + fmtEUR(tc) + '<small>da ' + fmtEUR(tb) + '</small></td><td>' + (missing ? '' : diffCell(r2(ta - tc))) + '</td></tr>';
+      return '<div class="mcheck-wrap"><table><thead><tr><th>Conto</th><th>Scritto da te</th><th>Calcolato</th><th>Diff.</th></tr></thead><tbody>' + body + tot + '</tbody></table></div>';
+    }
+    var html = '<h3>Confronto mensile</h3>';
+    if(!mc.periods.length){
+      var tb = 0, tc = 0;
+      var rows = mc.open.map(function(r){
+        if(r.base) tb += r.base.v; if(r.calc != null) tc += r.calc;
+        return '<tr><td>' + escapeHtml(r.a) + '</td><td>' + baseCell(r.base) + '</td><td>' + cell(r.calc) + '</td></tr>';
+      }).join('');
+      html += '<p class="mcheck-sub">Punto di partenza: i saldi che scrivi con ✎ entro il ' + fmtDateIt(CHECK_START) + '. Il ' + fmtDateIt(mc.next) + ' scrivi di nuovo i saldi reali con ✎: qui li confronto con il calcolato (partenza + movimenti registrati da allora).</p>' +
+        '<div class="mcheck-wrap"><table><thead><tr><th>Conto</th><th>Partenza</th><th>Calcolato oggi</th></tr></thead><tbody>' + rows +
+        '<tr class="tot"><td>Totale</td><td>' + fmtEUR(tb) + '</td><td>' + fmtEUR(tc) + '</td></tr></tbody></table></div>';
+      box.innerHTML = html;
+      return;
+    }
+    var last = mc.periods[mc.periods.length - 1];
+    var pending = last.rows.filter(function(r){ return r.actual == null && r.calc != null; }).length;
+    if(pending) html += '<div class="mcheck-alert">È arrivato il ' + fmtDateIt(last.day1) + ': scrivi con ✎ il saldo reale di ' + pending + (pending === 1 ? ' conto' : ' conti') + ' per completare il confronto.</div>';
+    html += '<p class="mcheck-sub">Confronto del ' + fmtDateIt(last.day1) + ': partenza ' + (last.from === CHECK_START ? 'dai saldi del ' + fmtDateIt(CHECK_START) : 'dal confronto del ' + fmtDateIt(last.from)) + ', più i movimenti registrati da allora. Una differenza vuol dire movimenti mancanti o sbagliati in quel conto.</p>';
+    html += periodTable(last);
+    var older = mc.periods.slice(0, -1).reverse();
+    if(older.length){
+      html += '<details><summary>Mesi precedenti (' + older.length + ')</summary><div class="mcheck-hist">' +
+        older.map(function(p){ return '<h4>' + monthLabel(p.day1.slice(0, 7)) + '</h4>' + periodTable(p); }).join('') + '</div></details>';
+    }
+    box.innerHTML = html;
+  }
   function renderAccounts(){
+    renderMonthlyCheck();
     var manTot = manualTotalPatrimonio();
     var imports = importsList();
     document.getElementById('patrimonioTotalVal').textContent = fmtEUR(manTot);
@@ -1709,11 +1850,8 @@
     var openTxt = document.getElementById('inputAccountOpening').value.trim();
     var openVal = openTxt === '' ? null : parseFloat(openTxt.replace(',', '.'));
     if(openTxt !== '' && isNaN(openVal)){ showToast('Saldo al 1° gennaio non valido.'); return; }
-    /* il saldo scritto da te cambia (con la data di oggi) solo se l'hai modificato */
-    if(Math.abs(r2(val) - manualBalance(accountName)) > 0.004 || !state.settings.manual[accountName]){
-      state.settings.manual[accountName] = { value: r2(val),
-        date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()), at: now.toISOString() };
-    }
+    /* Salva conferma il saldo reale di oggi, anche se è uguale a prima: serve al confronto mensile */
+    setManual(accountName, val);
     state.settings.opening = state.settings.opening || {};
     var prevO = openingRecord(accountName);
     if(openVal == null) delete state.settings.opening[accountName];
@@ -2145,11 +2283,7 @@
     if(balTxt !== '' && isNaN(bal)) return fail('Saldo non valido.');
     state.settings = state.settings || {};
     state.settings.customAccounts = (state.settings.customAccounts || []).concat([name]);
-    if(bal != null){
-      var now = new Date();
-      state.settings.manual = state.settings.manual || {};
-      state.settings.manual[name] = { value: r2(bal), date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()), at: now.toISOString() };
-    }
+    if(bal != null) setManual(name, bal);
     syncAccounts();
     document.getElementById('txCat').dataset.n = '';
     closeNewAccount();

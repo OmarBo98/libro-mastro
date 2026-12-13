@@ -198,6 +198,9 @@
     display:flex;align-items:center;justify-content:center;
   }
   .tx-del:hover{color:var(--expense);}
+  .tx-actions{display:flex;align-items:center;gap:2px;flex-shrink:0;}
+  .tx-edit{background:none;border:none;color:var(--ink-faint);font-size:14px;width:28px;height:24px;display:flex;align-items:center;justify-content:center;}
+  .tx-edit:hover{color:var(--ink);}
   .tx-note{font-size:12px;color:var(--ink-soft);font-style:italic;margin-top:4px;line-height:1.4;}
   .multi-box{margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:var(--radius-sm);}
   .multi-gen{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;color:var(--ink-soft);margin-bottom:10px;}
@@ -810,6 +813,7 @@
   <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-handle"></div>
     <h2 id="modalTitle">Aggiungi spesa</h2>
+    <p class="hint" id="editHint" style="display:none;margin:-6px 0 12px;"></p>
 
     <div class="field">
       <label for="inputAmount">Importo (€)</label>
@@ -822,6 +826,10 @@
     <div class="field">
       <label for="inputAccount">Conto</label>
       <select id="inputAccount"></select>
+    </div>
+    <div class="field" id="toAccountField" style="display:none">
+      <label for="inputToAccount">Verso il conto</label>
+      <select id="inputToAccount"></select>
     </div>
     <div class="field">
       <label for="inputDate">Data</label>
@@ -1514,11 +1522,15 @@
           '</div>' +
           '<div class="tx-bottom">' +
             '<span class="tx-sub">'+fmtDateIt(t.date)+accountText+subExtra+' '+badges+'</span>' +
-            '<button class="tx-del" data-id="'+t.id+'" aria-label="Elimina movimento">×</button>' +
+            '<span class="tx-actions"><button class="tx-edit" data-id="'+t.id+'" aria-label="Modifica movimento" title="Modifica">✎</button>' +
+            '<button class="tx-del" data-id="'+t.id+'" aria-label="Elimina movimento" title="Elimina">×</button></span>' +
           '</div>' +
           noteLine;
         listEl.appendChild(row);
       });
+    });
+    listEl.querySelectorAll('.tx-edit').forEach(function(btn){
+      btn.addEventListener('click', function(){ openEditTransaction(btn.getAttribute('data-id')); });
     });
     listEl.querySelectorAll('.tx-del').forEach(function(btn){
       btn.addEventListener('click', function(){
@@ -1745,8 +1757,66 @@
     });
   }
 
+  /* ---------- modifica di un movimento già salvato ---------- */
+  var editingTxId = null, editingSign = 1;
+  function ensureOption(sel, value){
+    if(value == null || value === '') return;
+    if(![].some.call(sel.options, function(o){ return o.value === value; })){
+      var o = document.createElement('option'); o.value = value; o.textContent = value; sel.appendChild(o);
+    }
+    sel.value = value;
+  }
+  function openEditTransaction(id){
+    var t = state.transactions.find(function(x){ return x.id === id; });
+    if(!t) return;
+    var isTransfer = t.type === 'transfer';
+    openModal(isTransfer ? 'expense' : t.type);
+    currentModalType = t.type;
+    editingTxId = id;
+    editingSign = t.amount < 0 ? -1 : 1;
+    document.getElementById('modalTitle').textContent = isTransfer ? 'Modifica giroconto' : (t.type === 'income' ? 'Modifica entrata' : (editingSign < 0 ? 'Modifica rimborso' : 'Modifica spesa'));
+    document.getElementById('btnSave').textContent = 'Salva modifiche';
+    document.getElementById('inputAmount').value = Math.abs(t.amount);
+    var catSel = document.getElementById('inputCategory');
+    if(isTransfer){
+      catSel.innerHTML = '';
+      ['Giroconto', 'Ricarica conto esterno'].forEach(function(c){ var o = document.createElement('option'); o.value = c; o.textContent = c; catSel.appendChild(o); });
+    }
+    ensureOption(catSel, t.category);
+    ensureOption(document.getElementById('inputAccount'), t.account || '');
+    var toSel = document.getElementById('inputToAccount');
+    toSel.innerHTML = '<option value="">Conto esterno (non tuo)</option>' + ACCOUNTS.map(function(a){ return '<option value="' + escapeHtml(a) + '">' + escapeHtml(a) + '</option>'; }).join('');
+    ensureOption(toSel, t.toAccount || '');
+    document.getElementById('toAccountField').style.display = isTransfer ? 'block' : 'none';
+    document.getElementById('inputDate').value = t.date;
+    document.getElementById('inputNote').value = t.note || '';
+    document.getElementById('noteField').style.display = 'block';
+    var canShare = t.type === 'expense';
+    document.getElementById('sharedRow').style.display = canShare ? 'block' : 'none';
+    document.getElementById('toggleShared').checked = !!(canShare && t.isShared);
+    document.getElementById('inputPeopleCount').value = t.peopleCount || 2;
+    document.getElementById('peopleCountField').style.display = (canShare && t.isShared) ? 'block' : 'none';
+    if(canShare && t.isShared) updateShareHint();
+    /* in modifica non si ripete né si rende ricorrente: vale solo per questo movimento */
+    document.getElementById('recurringRow').style.display = 'none';
+    document.getElementById('multiRow').style.display = 'none';
+    var hint = document.getElementById('editHint');
+    var bits = [];
+    if(t.source === 'estratto') bits.push('è stato importato da un estratto conto');
+    if(t.recurringId) bits.push('è generato da una spesa ricorrente: la modifica vale solo per questo mese');
+    if(t.seriesId) bits.push('fa parte di una serie in più date: cambia solo questo');
+    if(editingSign < 0) bits.push('è un rimborso, quindi riduce le spese');
+    hint.textContent = bits.length ? 'Questo movimento ' + bits.join('; ') + '.' : '';
+    hint.style.display = bits.length ? 'block' : 'none';
+  }
+
   function openModal(type){
     currentModalType = type;
+    editingTxId = null; editingSign = 1;
+    document.getElementById('btnSave').textContent = 'Salva';
+    document.getElementById('editHint').style.display = 'none';
+    document.getElementById('toAccountField').style.display = 'none';
+    document.getElementById('multiRow').style.display = 'block';
     document.getElementById('modalTitle').textContent = type === 'expense' ? 'Aggiungi spesa' : 'Aggiungi entrata';
     populateCategorySelect(type);
     populateAccountSelect();
@@ -1845,7 +1915,46 @@
     el.textContent = msg; el.style.display = 'block';
   }
 
+  async function saveEditedTransaction(){
+    var t = state.transactions.find(function(x){ return x.id === editingTxId; });
+    if(!t){ closeModal(); return; }
+    var amount = parseFloat(document.getElementById('inputAmount').value);
+    var category = document.getElementById('inputCategory').value;
+    var account = document.getElementById('inputAccount').value;
+    var date = document.getElementById('inputDate').value;
+    if(!amount || amount <= 0){ showFormError('Inserisci un importo valido.'); return; }
+    if(!category){ showFormError('Seleziona una categoria.'); return; }
+    if(!account){ showFormError('Seleziona un conto.'); return; }
+    if(!date){ showFormError('Seleziona una data.'); return; }
+    var note = document.getElementById('inputNote').value.trim();
+    if(t.type === 'transfer'){
+      var to = document.getElementById('inputToAccount').value || null;
+      if(to === account){ showFormError('Il conto di partenza e quello di arrivo sono uguali.'); return; }
+      t.toAccount = to;
+      t.amount = amount; t.personalAmount = 0;
+    } else {
+      var isShared = false, peopleCount = null;
+      if(t.type === 'expense' && document.getElementById('toggleShared').checked){
+        peopleCount = parseInt(document.getElementById('inputPeopleCount').value, 10);
+        if(!peopleCount || peopleCount < 2){ showFormError('Indica tra quante persone viene divisa (minimo 2).'); return; }
+        isShared = true;
+      }
+      t.amount = editingSign * amount;
+      t.personalAmount = editingSign * (isShared ? amount / peopleCount : amount);
+      t.isShared = isShared; t.peopleCount = peopleCount;
+    }
+    t.category = category; t.account = account; t.date = date; t.note = note;
+    t.updatedAt = new Date().toISOString();
+    editingTxId = null;
+    document.getElementById('txCat').dataset.n = '';
+    await saveTransactions();
+    closeModal();
+    renderAll();
+    showToast('Movimento modificato.');
+  }
+
   async function handleSaveTransaction(){
+    if(editingTxId) return saveEditedTransaction();
     var type = currentModalType;
     var amount = parseFloat(document.getElementById('inputAmount').value);
     var category = document.getElementById('inputCategory').value;

@@ -1750,7 +1750,9 @@
   function populateAccountSelect(){
     var sel = document.getElementById('inputAccount');
     sel.innerHTML = '';
-    ACCOUNTS.forEach(function(a){
+    /* BBVA in cima e già scelto: è il conto delle spese di tutti i giorni */
+    var order = ACCOUNTS.indexOf('BBVA') >= 0 ? ['BBVA'].concat(ACCOUNTS.filter(function(a){ return a !== 'BBVA'; })) : ACCOUNTS;
+    order.forEach(function(a){
       var opt = document.createElement('option');
       opt.value = a; opt.textContent = a;
       sel.appendChild(opt);

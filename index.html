@@ -114,6 +114,12 @@
   .period-all{border:1px solid var(--line);background:var(--paper-card);border-radius:20px;font-size:12px;padding:7px 11px;color:var(--ink-soft);white-space:nowrap;}
   .period-all.on{border-color:var(--gold);background:var(--gold-soft);color:var(--ink);font-weight:600;}
 
+  .acc-new{margin:0 0 14px;}
+  .acc-new-btn{width:100%;padding:11px;border:1.5px dashed var(--gold);border-radius:var(--radius);background:var(--paper-card);font-size:14px;font-weight:600;color:var(--ink);}
+  .acc-new-btn:hover{background:var(--gold-soft);}
+  .acc-new-form{border:1px solid var(--line);border-radius:var(--radius);background:var(--paper-card);padding:14px 16px 4px;}
+  .acc-delete{display:block;margin:0 0 12px;background:none;border:none;padding:4px 0;color:var(--expense);font-size:13px;text-decoration:underline;}
+
   /* ---------- Action buttons ---------- */
   .action-row{display:flex;gap:10px;margin-bottom:22px;}
   .action-btn{
@@ -675,6 +681,25 @@
         </div>
       </section>
 
+      <div class="acc-new">
+        <button type="button" class="acc-new-btn" id="btnNewAccount">＋ Nuovo conto</button>
+        <form class="acc-new-form" id="newAccountForm" hidden>
+          <div class="field">
+            <label for="newAccountName">Nome del conto</label>
+            <input type="text" id="newAccountName" maxlength="30" autocomplete="off" placeholder="es. Satispay">
+          </div>
+          <div class="field">
+            <label for="newAccountBalance">Saldo reale di oggi (€), se lo sai</label>
+            <input type="number" id="newAccountBalance" step="0.01" placeholder="facoltativo">
+          </div>
+          <p class="form-error" id="newAccountError" style="display:none"></p>
+          <div class="modal-actions">
+            <button type="button" class="btn-ghost" id="newAccountCancel">Annulla</button>
+            <button type="submit" class="btn-solid">Aggiungi conto</button>
+          </div>
+        </form>
+      </div>
+
       <div id="accountsList"></div>
     </div>
 
@@ -875,6 +900,7 @@
       <input type="number" id="inputAccountOpening" step="0.01" placeholder="non noto">
       <p class="hint" id="accountOpeningHint"></p>
     </div>
+    <button type="button" class="acc-delete" id="accountDeleteBtn" hidden>Elimina questo conto</button>
     <div class="modal-actions">
       <button class="btn-ghost" id="accountEditCancel">Annulla</button>
       <button class="btn-solid" id="accountEditSave">Salva</button>
@@ -960,7 +986,20 @@
 
   var EXPENSE_CATEGORIES = ['Groceries','Cibo fuori','Abbigliamento','Svago e Sport','Articoli per la casa','Affitto','Utenze','Regali e cose offerte','Contribuzioni','Viaggi','Parcheggi','Benzina','Costi dell\'auto','Imprevisti','Abbonamenti','Salute'];
   var INCOME_CATEGORIES = ['Stipendio','Roy','Trading'];
-  var ACCOUNTS = ['BCC','BBVA','Contanti','Arangio','Traderepublic','Wise','PuPrime','Revolut','RevPoints','Buddybank','PayPal','ING','Amex'];
+  var BASE_ACCOUNTS = ['BCC','BBVA','Contanti','Arangio','Traderepublic','Wise','PuPrime','Revolut','RevPoints','Buddybank','PayPal','ING','Generali','Amex'];
+  var ACCOUNTS = BASE_ACCOUNTS.slice();
+  /* i conti creati da te (con "Nuovo conto") stanno in settings.customAccounts, salvati su Drive */
+  function syncAccounts(){
+    var custom = (state.settings && Array.isArray(state.settings.customAccounts)) ? state.settings.customAccounts : [];
+    ACCOUNTS.length = 0;
+    BASE_ACCOUNTS.concat(custom).forEach(function(a){ if(a && ACCOUNTS.indexOf(a) < 0) ACCOUNTS.push(a); });
+    ACCOUNTS.forEach(function(a){ if(state.accounts && typeof state.accounts[a] !== 'number') state.accounts[a] = 0; });
+  }
+  function isCustomAccount(a){ return !!(state.settings && Array.isArray(state.settings.customAccounts) && state.settings.customAccounts.indexOf(a) >= 0); }
+  function accountUsed(a){
+    return state.transactions.some(function(t){ return t.account === a || t.toAccount === a; }) ||
+      (state.recurring || []).some(function(r){ return r.account === a; });
+  }
   var CATEGORY_COLORS = {
     'Groceries':'#1F6F54','Cibo fuori':'#A83E2C','Abbigliamento':'#B8973E','Svago e Sport':'#3E6B8A',
     'Articoli per la casa':'#7C5C3E','Affitto':'#5C4A78','Utenze':'#2F8F8F','Regali e cose offerte':'#C97A3D',
@@ -1016,7 +1055,7 @@
   /* ---------- dati solo in memoria: nessun salvataggio nel browser ---------- */
   async function loadData(){
     state.transactions = []; state.recurring = []; state.accounts = {}; state.settings = {};
-    ACCOUNTS.forEach(function(a){ state.accounts[a] = 0; });
+    syncAccounts();
   }
   async function saveTransactions(){ scheduleCloudSave(); }
   async function saveRecurring(){ scheduleCloudSave(); }
@@ -1635,6 +1674,7 @@
   function openAccountEdit(name){
     editingAccount = name;
     document.getElementById('accountEditTitle').textContent = 'Saldi — ' + name;
+    document.getElementById('accountDeleteBtn').hidden = !(isCustomAccount(name) && !accountUsed(name));
     document.getElementById('inputAccountBalance').value = manualBalance(name).toFixed(2);
     var o = openingRecord(name), imp = impliedOpening(name);
     document.getElementById('inputAccountOpening').value = o ? o.value.toFixed(2) : '';
@@ -1969,6 +2009,60 @@
   });
 
   document.getElementById('accountEditCancel').addEventListener('click', closeAccountEdit);
+  document.getElementById('btnNewAccount').addEventListener('click', function(){
+    this.hidden = true;
+    document.getElementById('newAccountForm').hidden = false;
+    document.getElementById('newAccountError').style.display = 'none';
+    document.getElementById('newAccountName').value = '';
+    document.getElementById('newAccountBalance').value = '';
+    document.getElementById('newAccountName').focus();
+  });
+  function closeNewAccount(){
+    document.getElementById('newAccountForm').hidden = true;
+    document.getElementById('btnNewAccount').hidden = false;
+  }
+  document.getElementById('newAccountCancel').addEventListener('click', closeNewAccount);
+  document.getElementById('newAccountForm').addEventListener('submit', async function(e){
+    e.preventDefault();
+    var err = document.getElementById('newAccountError');
+    var name = document.getElementById('newAccountName').value.replace(/\s+/g, ' ').trim();
+    var balTxt = document.getElementById('newAccountBalance').value.trim();
+    var fail = function(m){ err.textContent = m; err.style.display = 'block'; };
+    if(!name) return fail('Scrivi il nome del conto.');
+    if(ACCOUNTS.some(function(a){ return a.toLowerCase() === name.toLowerCase(); })) return fail('Esiste già un conto con questo nome.');
+    var bal = balTxt === '' ? null : parseFloat(balTxt.replace(',', '.'));
+    if(balTxt !== '' && isNaN(bal)) return fail('Saldo non valido.');
+    state.settings = state.settings || {};
+    state.settings.customAccounts = (state.settings.customAccounts || []).concat([name]);
+    if(bal != null){
+      var now = new Date();
+      state.settings.manual = state.settings.manual || {};
+      state.settings.manual[name] = { value: r2(bal), date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()), at: now.toISOString() };
+    }
+    syncAccounts();
+    document.getElementById('txCat').dataset.n = '';
+    closeNewAccount();
+    await saveAccounts();
+    renderAll();
+    renderAccounts();
+    showToast('Conto "' + name + '" aggiunto.' + (bal != null ? ' Saldo ' + fmtEUR(bal) + '.' : ' Il saldo lo puoi scrivere con ✎.'));
+  });
+  document.getElementById('accountDeleteBtn').addEventListener('click', function(){
+    var name = editingAccount;
+    if(!name || !isCustomAccount(name) || accountUsed(name)) return;
+    closeAccountEdit();
+    showConfirm('Eliminare il conto "' + name + '"? Non ha movimenti, quindi non perdi nessun dato oltre al suo saldo scritto da te.', async function(){
+      state.settings.customAccounts = state.settings.customAccounts.filter(function(a){ return a !== name; });
+      if(state.settings.manual) delete state.settings.manual[name];
+      if(state.settings.opening) delete state.settings.opening[name];
+      if(state.accounts) delete state.accounts[name];
+      syncAccounts();
+      await saveAccounts();
+      renderAll();
+      renderAccounts();
+      showToast('Conto "' + name + '" eliminato.');
+    });
+  });
   document.getElementById('accountEditOverlay').addEventListener('click', function(e){
     if(e.target.id === 'accountEditOverlay') closeAccountEdit();
   });
@@ -2003,7 +2097,7 @@
           state.recurring = parsed.recurring;
           state.accounts = (parsed.accounts && typeof parsed.accounts === 'object') ? parsed.accounts : {};
           if(parsed.settings && typeof parsed.settings === 'object') state.settings = parsed.settings;
-          ACCOUNTS.forEach(function(a){ if(typeof state.accounts[a] !== 'number') state.accounts[a] = 0; });
+          syncAccounts();
           await saveTransactions();
           await saveRecurring();
           await saveAccounts();
@@ -3483,7 +3577,7 @@
     state.recurring = data.recurring;
     state.settings = (data.settings && typeof data.settings === 'object') ? data.settings : {};
     state.accounts = (data.accounts && typeof data.accounts === 'object') ? data.accounts : {};
-    ACCOUNTS.forEach(function(a){ if(typeof state.accounts[a] !== 'number') state.accounts[a] = 0; });
+    syncAccounts();
     var migrated = migrateManualBalances();
     var before = state.transactions.length;
     await processRecurring();

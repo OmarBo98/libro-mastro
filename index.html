@@ -133,6 +133,34 @@
   .mcheck details{margin-top:12px;border-top:1px dashed var(--line);padding-top:8px;}
   .mcheck summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-soft);}
   .mcheck-hist h4{font-size:13px;margin:12px 0 4px;}
+  .plan-sum{background:var(--paper-card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:14px 0 16px;display:flex;flex-direction:column;gap:6px;}
+  .plan-sum-row{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:13.5px;}
+  .plan-sum-row span:first-child{color:var(--ink-soft);}
+  .plan-sum-row b{font-family:var(--font-mono);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .plan-sum-row b small{font-weight:400;color:var(--ink-faint);font-size:11px;margin-left:4px;}
+  .plan-sum-row.total{border-top:1px dashed var(--line);padding-top:8px;font-size:15px;}
+  .plan-sum-row .pos{color:var(--income);}
+  .plan-sum-row .neg{color:var(--expense);}
+  .plan-warn{font-size:12.5px;color:var(--expense);margin:2px 0 0;line-height:1.4;}
+  .plan-block{margin:0 0 18px;}
+  .plan-block h3{font-family:var(--font-display);font-size:15px;margin:0 0 8px;}
+  .plan-row{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:4px 10px;align-items:center;padding:9px 0;border-bottom:1px dashed var(--line);}
+  .plan-row:last-child{border-bottom:none;}
+  .plan-name{font-size:14px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .plan-row input,.plan-save-row input,.plan-save-row select{width:100%;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px;color:var(--ink);font-family:var(--font-mono);text-align:right;}
+  .plan-row input:focus{border-color:var(--gold);outline:none;}
+  .plan-meta{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink-soft);font-family:var(--font-mono);}
+  .plan-meta .over{color:var(--expense);font-weight:600;}
+  .plan-meta .left{color:var(--income);}
+  .plan-bar{grid-column:1/-1;height:5px;border-radius:3px;background:var(--line);overflow:hidden;}
+  .plan-bar i{display:block;height:100%;background:var(--income);border-radius:3px;}
+  .plan-bar i.warn{background:var(--gold);}
+  .plan-bar i.over{background:var(--expense);}
+  .plan-row.zero .plan-name{color:var(--ink-faint);}
+  .plan-save-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .plan-save-row label{display:flex;flex-direction:column;gap:4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-faint);}
+  .plan-save-row select{text-align:left;font-family:inherit;}
+  .plan-save-real{font-size:12.5px;color:var(--ink-soft);margin:8px 0 0;line-height:1.45;}
   .acc-new{margin:0 0 14px;}
   .acc-new-btn{width:100%;padding:11px;border:1.5px dashed var(--gold);border-radius:var(--radius);background:var(--paper-card);font-size:14px;font-weight:600;color:var(--ink);}
   .acc-new-btn:hover{background:var(--gold-soft);}
@@ -727,6 +755,37 @@
       <div id="accountsList"></div>
     </div>
 
+    <div class="page hidden" id="page-piano">
+      <h2 class="page-title">Piano di spesa</h2>
+      <p class="page-note">Quanto pensi di incassare, quanto accantoni e quanto puoi spendere per ogni voce. Le cifre le cambi tu, toccandole; accanto vedi quanto è entrato e uscito davvero nel mese scelto.</p>
+      <div class="period-bar" data-period-bar>
+        <button type="button" class="period-nav" data-pnav="-1" aria-label="Mese precedente">‹</button>
+        <span class="period-label"><b data-plabel></b><small data-psub></small></span>
+        <button type="button" class="period-nav" data-pnav="1" aria-label="Mese successivo">›</button>
+        <button type="button" class="period-all" data-pall>Vista globale</button>
+      </div>
+      <section class="plan-sum" id="planSummary"></section>
+
+      <section class="plan-block">
+        <h3>Entrate stimate</h3>
+        <div id="planIncome"></div>
+      </section>
+
+      <section class="plan-block plan-save">
+        <h3>Accantonamento</h3>
+        <div class="plan-save-row">
+          <label>Ogni mese<input type="number" id="planSaveAmount" step="10" min="0" inputmode="decimal"></label>
+          <label>sul conto<select id="planSaveAccount"></select></label>
+        </div>
+        <p class="plan-save-real" id="planSaveReal"></p>
+      </section>
+
+      <section class="plan-block">
+        <h3>Budget per voce</h3>
+        <div id="planBudgets"></div>
+      </section>
+    </div>
+
     <div class="page hidden" id="page-estratti">
       <h2 class="page-title">Estratti conto</h2>
       <p class="page-note">Carica l'estratto conto in PDF o Excel: riconosco la banca, leggo entrate e uscite e aggiorno il conto. Il file viene letto qui sul tuo dispositivo e non viene salvato né inviato altrove.</p>
@@ -822,6 +881,10 @@
     <button class="nav-btn" data-page="patrimonio">
       <svg viewBox="0 0 24 24" stroke-width="1.8"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="M2 10.5h20"/><circle cx="17" cy="14.5" r="1.3" fill="currentColor" stroke="none"/></svg>
       Patrimonio
+    </button>
+    <button class="nav-btn" data-page="piano">
+      <svg viewBox="0 0 24 24" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>
+      Piano
     </button>
     <button class="nav-btn" data-page="estratti">
       <svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/></svg>
@@ -1675,6 +1738,106 @@
   }
   function signedEUR(x){ return (x > 0.004 ? '+' : x < -0.004 ? '−' : '') + fmtEUR(Math.abs(x)); }
 
+  /* ---------- piano di spesa: entrate stimate, accantonamento e budget per voce (settings.plan) ---------- */
+  var PLAN_DEFAULT = {
+    income: { 'Stipendio': 1610, 'Roy': 1500 },
+    saving: { amount: 900, account: 'Traderepublic' },
+    budgets: { 'Affitto': 430, 'Utenze': 505, 'Contribuzioni': 70, 'Svago e Sport': 330, 'Cibo fuori': 180, 'Groceries': 120,
+      'Salute': 200, 'Regali e cose offerte': 60, 'Benzina': 40, "Costi dell'auto": 20, 'Articoli per la casa': 30,
+      'Abbigliamento': 20, 'Viaggi': 100, 'Imprevisti': 100, 'Abbonamenti': 0, 'Parcheggi': 0 }
+  };
+  var INCOME_LABELS = { 'Stipendio': 'Stipendio (NSA + Sanitech)', 'Roy': 'Royalty Sanitech', 'Trading': 'Trading' };
+  function getPlan(){
+    var p = state.settings && state.settings.plan;
+    if(!p) p = JSON.parse(JSON.stringify(PLAN_DEFAULT));
+    p.income = p.income || {}; p.budgets = p.budgets || {}; p.saving = p.saving || { amount: 0, account: 'Traderepublic' };
+    return p;
+  }
+  var planTimer = null;
+  function savePlanSoon(p){
+    state.settings = state.settings || {};
+    state.settings.plan = p;
+    clearTimeout(planTimer);
+    planTimer = setTimeout(function(){ saveAccounts(); }, 700);
+  }
+  function planActuals(){
+    var month = activeMonth(), inc = {}, out = {}, saved = 0;
+    var p = getPlan();
+    state.transactions.forEach(function(t){
+      if(!viewAll && t.date.slice(0, 7) !== month) return;
+      if(t.type === 'income') inc[t.category] = (inc[t.category] || 0) + t.amount;
+      else if(t.type === 'expense') out[t.category] = (out[t.category] || 0) + t.personalAmount;
+      else if(t.type === 'transfer' && p.saving.account){
+        if(t.toAccount === p.saving.account && t.account !== p.saving.account) saved += t.amount;
+        else if(t.account === p.saving.account && t.toAccount && t.toAccount !== p.saving.account) saved -= t.amount;
+      }
+    });
+    return { inc: inc, out: out, saved: r2(saved) };
+  }
+  function renderPlan(){
+    var p = getPlan(), a = planActuals();
+    var nMonths = 1;
+    if(viewAll){
+      var ms = {}; state.transactions.forEach(function(t){ ms[t.date.slice(0, 7)] = 1; });
+      nMonths = Math.max(1, Object.keys(ms).length);
+    }
+    var sum = function(o){ return Object.keys(o).reduce(function(s, k){ return s + (+o[k] || 0); }, 0); };
+    var incPlan = sum(p.income), budPlan = sum(p.budgets), savePlan = +p.saving.amount || 0;
+    var incReal = sum(a.inc), outReal = sum(a.out);
+    var margin = incPlan - budPlan - savePlan;
+    var hint = viewAll ? '<small>reale: ' + nMonths + ' mesi</small>' : '';
+    document.getElementById('planSummary').innerHTML =
+      '<div class="plan-sum-row"><span>Entrate stimate</span><b>' + fmtEUR(incPlan) + '<small>reale ' + fmtEUR(incReal) + '</small></b></div>' +
+      '<div class="plan-sum-row"><span>Accantonamento su ' + escapeHtml(p.saving.account || '—') + '</span><b>' + fmtEUR(savePlan) + '<small>fatto ' + fmtEUR(a.saved) + '</small></b></div>' +
+      '<div class="plan-sum-row"><span>Budget di spesa</span><b>' + fmtEUR(budPlan) + '<small>speso ' + fmtEUR(outReal) + '</small></b></div>' +
+      '<div class="plan-sum-row total"><span>Margine del piano</span><b class="' + (margin < -0.004 ? 'neg' : 'pos') + '">' + signedEUR(margin) + '</b></div>' +
+      (margin < -0.004 ? '<p class="plan-warn">Il piano non sta in piedi: budget e accantonamento superano le entrate stimate di ' + fmtEUR(-margin) + '. Riduci qualche budget.</p>' : '') +
+      (viewAll ? '<p class="plan-save-real">Vista globale: il reale è il totale di ' + nMonths + ' mesi, il piano è di un mese.</p>' : '');
+
+    var incCats = INCOME_CATEGORIES.slice();
+    Object.keys(p.income).forEach(function(c){ if(incCats.indexOf(c) < 0) incCats.push(c); });
+    document.getElementById('planIncome').innerHTML = incCats.map(function(c){
+      var plan = +p.income[c] || 0, real = a.inc[c] || 0;
+      return '<div class="plan-row' + (plan ? '' : ' zero') + '"><span class="plan-name">' + escapeHtml(INCOME_LABELS[c] || c) + '</span>' +
+        '<input type="number" step="10" min="0" inputmode="decimal" data-plan-inc="' + escapeHtml(c) + '" value="' + plan + '" aria-label="Entrata stimata ' + escapeHtml(c) + '">' +
+        '<div class="plan-meta"><span>entrato ' + fmtEUR(real) + '</span>' + (plan && !viewAll ? '<span class="' + (real >= plan ? 'left' : '') + '">' + (real >= plan ? 'arrivato' : 'mancano ' + fmtEUR(plan - real)) + '</span>' : '<span></span>') + '</div></div>';
+    }).join('');
+
+    document.getElementById('planSaveAmount').value = savePlan;
+    var accSel = document.getElementById('planSaveAccount');
+    accSel.innerHTML = ACCOUNTS.map(function(x){ return '<option value="' + escapeHtml(x) + '"' + (x === p.saving.account ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+    document.getElementById('planSaveReal').innerHTML = viewAll ? 'Accantonato in tutto: <b>' + fmtEUR(a.saved) + '</b> (giroconti verso ' + escapeHtml(p.saving.account) + ').' :
+      (a.saved >= savePlan && savePlan ? '✓ Accantonamento del mese fatto: ' + fmtEUR(a.saved) + '.' :
+        'Questo mese hai spostato ' + fmtEUR(a.saved) + ' su ' + escapeHtml(p.saving.account) + (savePlan ? ': ne mancano ' + fmtEUR(Math.max(0, savePlan - a.saved)) + '.' : '.') +
+        ' Conta come accantonamento un giroconto verso quel conto, registrato a mano o importato da un estratto.');
+
+    var cats = EXPENSE_CATEGORIES.slice();
+    Object.keys(a.out).forEach(function(c){ if(cats.indexOf(c) < 0) cats.push(c); });
+    cats.sort(function(x, y){ return (+p.budgets[y] || 0) - (+p.budgets[x] || 0) || ((a.out[y] || 0) - (a.out[x] || 0)); });
+    document.getElementById('planBudgets').innerHTML = cats.map(function(c){
+      var bud = (+p.budgets[c] || 0) * nMonths, spent = a.out[c] || 0, left = bud - spent;
+      var pct = bud > 0 ? Math.max(0, Math.min(100, spent / bud * 100)) : (spent > 0 ? 100 : 0);
+      var cls = spent > bud + 0.004 ? 'over' : (pct >= 80 ? 'warn' : '');
+      return '<div class="plan-row' + (p.budgets[c] || spent ? '' : ' zero') + '"><span class="plan-name">' + escapeHtml(c) + '</span>' +
+        '<input type="number" step="10" min="0" inputmode="decimal" data-plan-bud="' + escapeHtml(c) + '" value="' + (+p.budgets[c] || 0) + '" aria-label="Budget ' + escapeHtml(c) + '">' +
+        '<div class="plan-bar"><i class="' + cls + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
+        '<div class="plan-meta"><span>speso ' + fmtEUR(spent) + '</span><span class="' + (left < -0.004 ? 'over' : 'left') + '">' + (left < -0.004 ? 'sforato di ' + fmtEUR(-left) : 'restano ' + fmtEUR(left)) + '</span></div></div>';
+    }).join('');
+  }
+  function initPlan(){
+    var page = document.getElementById('page-piano');
+    page.addEventListener('change', function(e){
+      var t = e.target, p = getPlan(), v = parseFloat(String(t.value).replace(',', '.'));
+      if(t.hasAttribute('data-plan-inc')) p.income[t.getAttribute('data-plan-inc')] = isNaN(v) || v < 0 ? 0 : r2(v);
+      else if(t.hasAttribute('data-plan-bud')) p.budgets[t.getAttribute('data-plan-bud')] = isNaN(v) || v < 0 ? 0 : r2(v);
+      else if(t.id === 'planSaveAmount') p.saving.amount = isNaN(v) || v < 0 ? 0 : r2(v);
+      else if(t.id === 'planSaveAccount') p.saving.account = t.value;
+      else return;
+      savePlanSoon(p);
+      renderPlan();
+    });
+  }
+
   /* ---------- confronto mensile: saldo scritto da te contro saldo calcolato ----------
      Punto di partenza: i saldi scritti da te il 13/12/2026. Ogni 1° del mese il calcolato è
      il saldo scritto al confronto precedente + i movimenti registrati da allora; lo confronti
@@ -1872,6 +2035,7 @@
     var patPage = document.getElementById('page-patrimonio');
     if(!patPage.classList.contains('hidden')) renderAccounts();
     if(!document.getElementById('page-estratti').classList.contains('hidden')) renderImports();
+    if(!document.getElementById('page-piano').classList.contains('hidden')) renderPlan();
   }
 
   /* ---------- modal ---------- */
@@ -2186,6 +2350,8 @@
     document.getElementById('page-charts').classList.toggle('hidden', page !== 'charts');
     document.getElementById('page-patrimonio').classList.toggle('hidden', page !== 'patrimonio');
     document.getElementById('page-estratti').classList.toggle('hidden', page !== 'estratti');
+    document.getElementById('page-piano').classList.toggle('hidden', page !== 'piano');
+    if(page === 'piano') renderPlan();
     if(page === 'estratti' && !stmt) document.getElementById('stmtOwner').value = stmtOwnerName();
     if(page === 'charts') renderCharts();
     if(page === 'patrimonio') renderAccounts();
@@ -2195,6 +2361,7 @@
   /* ---------- wiring ---------- */
   initTxSearch();
   initPeriodBars();
+  initPlan();
   document.getElementById('btnAddExpense').addEventListener('click', function(){ openModal('expense'); });
   document.getElementById('btnAddIncome').addEventListener('click', function(){ openModal('income'); });
   document.getElementById('btnCancel').addEventListener('click', closeModal);

@@ -157,6 +157,13 @@
   .plan-bar i.warn{background:var(--gold);}
   .plan-bar i.over{background:var(--expense);}
   .plan-row.zero .plan-name{color:var(--ink-faint);}
+  .plan-row.saving .plan-name{font-weight:600;}
+  .plan-row.saving .plan-bar i{background:var(--gold);}
+  .plan-total{margin-top:4px;padding-top:10px;border-top:1.5px solid var(--ink-faint);display:flex;flex-direction:column;gap:4px;}
+  .plan-total-row{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:600;}
+  .plan-total-row b{font-family:var(--font-mono);font-variant-numeric:tabular-nums;}
+  .plan-total-row b.neg{color:var(--expense);}
+  .plan-total-note{font-size:11.5px;color:var(--ink-soft);font-family:var(--font-mono);}
   .plan-save-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
   .plan-save-row label{display:flex;flex-direction:column;gap:4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-faint);}
   .plan-save-row select{text-align:left;font-family:inherit;}
@@ -1814,7 +1821,20 @@
     var cats = EXPENSE_CATEGORIES.slice();
     Object.keys(a.out).forEach(function(c){ if(cats.indexOf(c) < 0) cats.push(c); });
     cats.sort(function(x, y){ return (+p.budgets[y] || 0) - (+p.budgets[x] || 0) || ((a.out[y] || 0) - (a.out[x] || 0)); });
-    document.getElementById('planBudgets').innerHTML = cats.map(function(c){
+    function budgetRow(name, budMonthly, spent, attr, extraCls){
+      var bud = budMonthly * nMonths, left = bud - spent;
+      var pct = bud > 0 ? Math.max(0, Math.min(100, spent / bud * 100)) : (spent > 0 ? 100 : 0);
+      var cls = spent > bud + 0.004 ? 'over' : (pct >= 80 ? 'warn' : '');
+      return '<div class="plan-row' + (budMonthly || spent ? '' : ' zero') + (extraCls ? ' ' + extraCls : '') + '"><span class="plan-name">' + escapeHtml(name) + '</span>' +
+        '<input type="number" step="10" min="0" inputmode="decimal" ' + attr + ' value="' + budMonthly + '" aria-label="Budget ' + escapeHtml(name) + '">' +
+        '<div class="plan-bar"><i class="' + cls + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
+        '<div class="plan-meta"><span>' + (extraCls === 'saving' ? 'accantonato ' : 'speso ') + fmtEUR(spent) + '</span><span class="' + (left < -0.004 ? 'over' : 'left') + '">' +
+        (extraCls === 'saving' ? (left > 0.004 ? 'mancano ' + fmtEUR(left) : 'fatto') : (left < -0.004 ? 'sforato di ' + fmtEUR(-left) : 'restano ' + fmtEUR(left))) + '</span></div></div>';
+    }
+    var totBud = (budPlan + savePlan) * nMonths, totReal = outReal + a.saved;
+    document.getElementById('planBudgets').innerHTML =
+      budgetRow('Accantonamento (' + (p.saving.account || '—') + ')', savePlan, a.saved, 'data-plan-save="1"', 'saving') +
+      cats.map(function(c){
       var bud = (+p.budgets[c] || 0) * nMonths, spent = a.out[c] || 0, left = bud - spent;
       var pct = bud > 0 ? Math.max(0, Math.min(100, spent / bud * 100)) : (spent > 0 ? 100 : 0);
       var cls = spent > bud + 0.004 ? 'over' : (pct >= 80 ? 'warn' : '');
@@ -1822,7 +1842,10 @@
         '<input type="number" step="10" min="0" inputmode="decimal" data-plan-bud="' + escapeHtml(c) + '" value="' + (+p.budgets[c] || 0) + '" aria-label="Budget ' + escapeHtml(c) + '">' +
         '<div class="plan-bar"><i class="' + cls + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
         '<div class="plan-meta"><span>speso ' + fmtEUR(spent) + '</span><span class="' + (left < -0.004 ? 'over' : 'left') + '">' + (left < -0.004 ? 'sforato di ' + fmtEUR(-left) : 'restano ' + fmtEUR(left)) + '</span></div></div>';
-    }).join('');
+    }).join('') +
+      '<div class="plan-total"><div class="plan-total-row"><span>Totale budget' + (viewAll ? ' (' + nMonths + ' mesi)' : '') + '</span><b>' + fmtEUR(totBud) + '</b></div>' +
+      '<div class="plan-total-row"><span>Totale reale ' + (viewAll ? 'nel periodo' : 'del mese') + '</span><b class="' + (totReal > totBud + 0.004 ? 'neg' : '') + '">' + fmtEUR(totReal) + '</b></div>' +
+      '<div class="plan-total-note">Spese ' + fmtEUR(outReal) + ' + accantonato ' + fmtEUR(a.saved) + (totBud - totReal >= -0.004 ? ' · restano ' + fmtEUR(totBud - totReal) : ' · oltre il budget di ' + fmtEUR(totReal - totBud)) + '</div></div>';
   }
   function initPlan(){
     var page = document.getElementById('page-piano');
@@ -1830,7 +1853,7 @@
       var t = e.target, p = getPlan(), v = parseFloat(String(t.value).replace(',', '.'));
       if(t.hasAttribute('data-plan-inc')) p.income[t.getAttribute('data-plan-inc')] = isNaN(v) || v < 0 ? 0 : r2(v);
       else if(t.hasAttribute('data-plan-bud')) p.budgets[t.getAttribute('data-plan-bud')] = isNaN(v) || v < 0 ? 0 : r2(v);
-      else if(t.id === 'planSaveAmount') p.saving.amount = isNaN(v) || v < 0 ? 0 : r2(v);
+      else if(t.id === 'planSaveAmount' || t.hasAttribute('data-plan-save')) p.saving.amount = isNaN(v) || v < 0 ? 0 : r2(v);
       else if(t.id === 'planSaveAccount') p.saving.account = t.value;
       else return;
       savePlanSoon(p);

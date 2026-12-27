@@ -151,6 +151,8 @@
   .plan-row input:focus{border-color:var(--gold);outline:none;}
   .plan-head{display:flex;align-items:center;gap:6px;min-width:0;}
   .plan-edit{border:none;background:none;color:var(--ink-faint);font-size:14px;padding:4px 8px;cursor:pointer;flex:none;}
+  .cat-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+  .cat-tools button{border:1px solid var(--line);background:none;color:var(--ink-soft);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer;}
   .cat-delete{border:1px solid var(--expense);background:none;color:var(--expense);border-radius:8px;padding:9px 14px;font-size:13.5px;cursor:pointer;margin:4px 0 10px;width:100%;}
   .plan-meta{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink-soft);font-family:var(--font-mono);}
   .plan-meta .over{color:var(--expense);font-weight:600;}
@@ -793,7 +795,7 @@
       <section class="plan-block">
         <h3>Budget per voce</h3>
         <div id="planBudgets"></div>
-        <div class="acc-new"><button type="button" class="acc-new-btn" id="btnNewCat">＋ Nuova voce</button></div>
+        <div class="acc-new"><button type="button" class="acc-new-btn" id="btnNewCat">＋ Nuova categoria</button></div>
       </section>
     </div>
 
@@ -917,6 +919,10 @@
     <div class="field">
       <label for="inputCategory">Categoria</label>
       <select id="inputCategory"></select>
+      <div class="cat-tools" id="catTools">
+        <button type="button" id="catAddInline">＋ Nuova categoria</button>
+        <button type="button" id="catEditInline">✎ Modifica o elimina</button>
+      </div>
     </div>
     <div class="field">
       <label for="inputAccount">Conto</label>
@@ -1017,7 +1023,7 @@
     <h3 id="catTitle">Voce di budget</h3>
     <form id="catForm">
       <div class="field">
-        <label for="catName">Nome della voce</label>
+        <label for="catName">Nome della categoria</label>
         <input type="text" id="catName" maxlength="40" autocomplete="off" placeholder="es. Animali">
       </div>
       <div class="field">
@@ -1030,7 +1036,7 @@
         <select id="catMove"></select>
       </div>
       <p class="form-error" id="catError" style="display:none"></p>
-      <button type="button" class="cat-delete" id="catDelete">Elimina voce</button>
+      <button type="button" class="cat-delete" id="catDelete">Elimina categoria</button>
       <div class="modal-actions">
         <button type="button" class="btn-ghost" id="catCancel">Annulla</button>
         <button type="submit" class="btn-solid">Salva</button>
@@ -1900,7 +1906,7 @@
       '<div class="plan-total-note">Spese ' + fmtEUR(outReal) + ' + accantonato ' + fmtEUR(a.saved) + (totBud - totReal >= -0.004 ? ' · restano ' + fmtEUR(totBud - totReal) : ' · oltre il budget di ' + fmtEUR(totReal - totBud)) + '</div></div>';
   }
   /* ---------- aggiungere, rinominare, eliminare le voci ---------- */
-  var editingCat = null, catDeleteArmed = false;
+  var editingCat = null, catDeleteArmed = false, catDone = null;
   function catUse(name){
     return {
       tx: state.transactions.filter(function(t){ return t.type === 'expense' && t.category === name; }),
@@ -1911,24 +1917,24 @@
     var e = document.getElementById('catError');
     e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none';
   }
-  function openCat(name){
-    editingCat = name; catDeleteArmed = false;
+  function openCat(name, done){
+    editingCat = name; catDeleteArmed = false; catDone = done || null;
     var u = name ? catUse(name) : null;
-    document.getElementById('catTitle').textContent = name ? 'Modifica voce' : 'Nuova voce';
+    document.getElementById('catTitle').textContent = name ? 'Modifica categoria' : 'Nuova categoria';
     document.getElementById('catName').value = name || '';
     document.getElementById('catBudget').value = name ? (+getPlan().budgets[name] || 0) : '';
     document.getElementById('catNote').textContent = !name ? 'La trovi anche quando registri una spesa.' :
       (u.tx.length || u.rec.length ? 'Ha ' + u.tx.length + (u.tx.length === 1 ? ' movimento' : ' movimenti') +
         (u.rec.length ? ' e ' + u.rec.length + (u.rec.length === 1 ? ' spesa ricorrente' : ' spese ricorrenti') : '') +
-        '. Se la rinomini passano tutti al nome nuovo.' : 'Nessun movimento registrato in questa voce.');
+        '. Se la rinomini passano tutti al nome nuovo.' : 'Nessun movimento registrato in questa categoria.');
     document.getElementById('catMoveField').hidden = true;
     var del = document.getElementById('catDelete');
-    del.hidden = !name; del.textContent = 'Elimina voce';
+    del.hidden = !name; del.textContent = 'Elimina categoria';
     catShowError('');
     document.getElementById('catOverlay').classList.remove('hidden');
     if(!name) document.getElementById('catName').focus();
   }
-  function closeCat(){ document.getElementById('catOverlay').classList.add('hidden'); editingCat = null; }
+  function closeCat(){ document.getElementById('catOverlay').classList.add('hidden'); editingCat = null; catDone = null; }
   function catStore(){
     state.settings = state.settings || {};
     var cfg = state.settings.categories || {};
@@ -1941,7 +1947,8 @@
     u.tx.forEach(function(t){ t.category = to; });
     u.rec.forEach(function(r){ r.category = to; });
   }
-  async function catPersist(p, msg){
+  async function catPersist(p, msg, chosen){
+    var done = catDone;
     clearTimeout(planTimer);
     state.settings.plan = p;
     syncCategories();
@@ -1949,13 +1956,14 @@
     await saveAccounts();
     closeCat();
     renderAll();
+    if(done) done(chosen);
     showToast(msg);
   }
   async function catSave(){
     var name = document.getElementById('catName').value.replace(/\s+/g, ' ').trim();
     var txt = document.getElementById('catBudget').value.trim();
     var bud = txt === '' ? 0 : parseFloat(txt.replace(',', '.'));
-    if(!name) return catShowError('Scrivi il nome della voce.');
+    if(!name) return catShowError('Scrivi il nome della categoria.');
     if(isNaN(bud) || bud < 0) return catShowError('Budget non valido.');
     var low = name.toLowerCase();
     var taken = EXPENSE_CATEGORIES.concat(INCOME_CATEGORIES, ['Giroconto', 'Ricarica conto esterno', 'Accantonamento'])
@@ -1974,12 +1982,12 @@
       delete p.budgets[old];
     }
     p.budgets[name] = r2(bud);
-    await catPersist(p, old ? 'Voce aggiornata.' : 'Voce aggiunta.');
+    await catPersist(p, old ? 'Categoria aggiornata.' : 'Categoria aggiunta.', name);
   }
   async function catRemove(){
     var name = editingCat;
     if(!name) return;
-    if(EXPENSE_CATEGORIES.length < 2) return catShowError('Deve restare almeno una voce.');
+    if(EXPENSE_CATEGORIES.length < 2) return catShowError('Deve restare almeno una categoria.');
     var u = catUse(name), used = u.tx.length || u.rec.length;
     var del = document.getElementById('catDelete');
     if(!catDeleteArmed){
@@ -1987,7 +1995,7 @@
       del.textContent = 'Conferma eliminazione';
       if(used){
         var others = EXPENSE_CATEGORIES.filter(function(c){ return c !== name; });
-        document.getElementById('catMove').innerHTML = '<option value="">Scegli la voce…</option>' +
+        document.getElementById('catMove').innerHTML = '<option value="">Scegli la categoria…</option>' +
           others.map(function(c){ return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('');
         document.getElementById('catMoveField').hidden = false;
       }
@@ -2001,9 +2009,21 @@
     if(to){ cfg.alias[name] = to; catMoveAll(name, to); }
     else cfg.alias[name] = cfg.list.indexOf('Imprevisti') >= 0 ? 'Imprevisti' : cfg.list[0];
     delete p.budgets[name];
-    await catPersist(p, 'Voce eliminata.');
+    await catPersist(p, 'Categoria eliminata.', to);
+  }
+  /* dalla scheda "Aggiungi spesa": la categoria creata o modificata resta selezionata */
+  function openCatFromForm(isNew){
+    var sel = document.getElementById('inputCategory'), current = sel.value;
+    if(!isNew && EXPENSE_CATEGORIES.indexOf(current) < 0) return showToast('Questa categoria non si può modificare.');
+    openCat(isNew ? null : current, function(chosen){
+      populateCategorySelect('expense');
+      var pick = chosen || current;
+      if(EXPENSE_CATEGORIES.indexOf(pick) >= 0) sel.value = pick;
+    });
   }
   function initPlan(){
+    document.getElementById('catAddInline').addEventListener('click', function(){ openCatFromForm(true); });
+    document.getElementById('catEditInline').addEventListener('click', function(){ openCatFromForm(false); });
     document.getElementById('btnNewCat').addEventListener('click', function(){ openCat(null); });
     document.getElementById('planBudgets').addEventListener('click', function(e){
       var b = e.target.closest('[data-cat-edit]');
@@ -2272,6 +2292,7 @@
     var catSel = document.getElementById('inputCategory');
     if(isTransfer){
       catSel.innerHTML = '';
+      document.getElementById('catTools').style.display = 'none';
       ['Giroconto', 'Ricarica conto esterno'].forEach(function(c){ var o = document.createElement('option'); o.value = c; o.textContent = c; catSel.appendChild(o); });
     }
     ensureOption(catSel, t.category);
@@ -2311,6 +2332,7 @@
     document.getElementById('multiRow').style.display = 'block';
     document.getElementById('modalTitle').textContent = type === 'expense' ? 'Aggiungi spesa' : 'Aggiungi entrata';
     populateCategorySelect(type);
+    document.getElementById('catTools').style.display = type === 'expense' ? 'flex' : 'none';
     populateAccountSelect();
     document.getElementById('inputAmount').value = '';
     var today = new Date();

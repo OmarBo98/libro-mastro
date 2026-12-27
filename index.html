@@ -154,11 +154,15 @@
   .plan-feat{display:flex;flex-direction:column;gap:10px;margin:14px 0 0;}
   .plan-feat .plan-row{background:var(--paper-card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;gap:10px;}
   .plan-feat .plan-row:last-child{border-bottom:1px solid var(--line);}
-  .plan-feat .plan-name{font-size:17px;font-weight:600;}
+  .plan-feat .plan-name{font-size:17px;font-weight:600;white-space:normal;line-height:1.25;}
   .plan-feat .plan-row.zero .plan-name{color:var(--ink);}
   .plan-feat .plan-bar{height:14px;border-radius:8px;}
   .plan-feat .plan-bar i{border-radius:8px;}
   .plan-feat .plan-meta{font-size:13.5px;}
+  .plan-grip{border:none;background:none;color:var(--ink-faint);font-size:19px;line-height:1;padding:8px 10px 8px 0;cursor:grab;flex:none;touch-action:none;user-select:none;-webkit-user-select:none;}
+  .plan-ghost{position:fixed;left:24px;right:24px;z-index:200;padding:11px 16px;background:var(--paper-card);border:2px solid var(--gold);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.18);font-weight:600;pointer-events:none;}
+  #planFeatured.drop-on,#planBudgets.drop-on{outline:2px dashed var(--gold);outline-offset:4px;border-radius:var(--radius);}
+  .plan-drop-empty{margin:0;padding:18px;border:1.5px dashed var(--line);border-radius:var(--radius);font-size:13px;color:var(--ink-soft);text-align:center;}
   .cat-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
   .cat-tools button{border:1px solid var(--line);background:none;color:var(--ink-soft);border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer;}
   .cat-delete{border:1px solid var(--expense);background:none;color:var(--expense);border-radius:8px;padding:9px 14px;font-size:13.5px;cursor:pointer;margin:4px 0 10px;width:100%;}
@@ -1848,10 +1852,10 @@
     return { inc: inc, out: out, saved: r2(saved) };
   }
   /* le voci messe in primo piano in cima al Piano */
-  var FEATURED_DEFAULT = ['Cibo fuori','Svago e Sport','Abbigliamento'];
+  var FEATURED_DEFAULT = ['Cibo fuori','Svago e Sport','Abbigliamento','Groceries'];
   function featuredCats(){
     var cfg = catConfig();
-    var list = cfg && Array.isArray(cfg.featured) ? cfg.featured : FEATURED_DEFAULT.map(catName);
+    var list = cfg && Array.isArray(cfg.pinned) ? cfg.pinned : FEATURED_DEFAULT.map(catName);
     return list.filter(function(c, i){ return list.indexOf(c) === i && EXPENSE_CATEGORIES.indexOf(c) >= 0; });
   }
   function renderPlan(){
@@ -1910,13 +1914,13 @@
       var bud = (+p.budgets[c] || 0) * nMonths, spent = a.out[c] || 0, left = bud - spent;
       var pct = bud > 0 ? Math.max(0, Math.min(100, spent / bud * 100)) : (spent > 0 ? 100 : 0);
       var cls = spent > bud + 0.004 ? 'over' : (pct >= 80 ? 'warn' : '');
-      return '<div class="plan-row' + (p.budgets[c] || spent ? '' : ' zero') + '"><span class="plan-head"><span class="plan-name">' + escapeHtml(c) + '</span>' +
+      return '<div class="plan-row' + (p.budgets[c] || spent ? '' : ' zero') + '"><span class="plan-head">' + (EXPENSE_CATEGORIES.indexOf(c) >= 0 ? '<button type="button" class="plan-grip" data-cat-drag="' + escapeHtml(c) + '" aria-label="Trascina ' + escapeHtml(c) + '">⠿</button>' : '') + '<span class="plan-name">' + escapeHtml(c) + '</span>' +
         (EXPENSE_CATEGORIES.indexOf(c) >= 0 ? '<button type="button" class="plan-edit" data-cat-edit="' + escapeHtml(c) + '" aria-label="Modifica la voce ' + escapeHtml(c) + '">✎</button>' : '') + '</span>' +
         '<input type="number" step="10" min="0" inputmode="decimal" data-plan-bud="' + escapeHtml(c) + '" value="' + (+p.budgets[c] || 0) + '" aria-label="Budget ' + escapeHtml(c) + '">' +
         '<div class="plan-bar"><i class="' + cls + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
         '<div class="plan-meta"><span>speso ' + fmtEUR(spent) + '</span><span class="' + (left < -0.004 ? 'over' : 'left') + '">' + (left < -0.004 ? 'sforato di ' + fmtEUR(-left) : 'restano ' + fmtEUR(left)) + '</span></div></div>';
     }
-    document.getElementById('planFeatured').innerHTML = featured.map(catRow).join('');
+    document.getElementById('planFeatured').innerHTML = featured.map(catRow).join('') || '<p class="plan-drop-empty">Trascina qui una voce con ⠿ per metterla in primo piano.</p>';
     document.getElementById('planBudgets').innerHTML =
       budgetRow('Accantonamento (' + (p.saving.account || '—') + ')', savePlan, a.saved, 'data-plan-save="1"', 'saving') +
       cats.filter(function(c){ return featured.indexOf(c) < 0; }).map(catRow).join('') +
@@ -1999,7 +2003,7 @@
       cfg.colors[name] = CATEGORY_COLORS[old] || '#55524A';
       cfg.alias[old] = name;
       catMoveAll(old, name);
-      cfg.featured = featured.map(function(c){ return c === old ? name : c; });
+      cfg.pinned = featured.map(function(c){ return c === old ? name : c; });
       delete p.budgets[old];
     }
     p.budgets[name] = r2(bud);
@@ -2026,7 +2030,7 @@
     if(used && !to) return catShowError('Scegli dove spostare i movimenti.');
     var featured = featuredCats();
     var p = getPlan(), cfg = catStore();
-    cfg.featured = featured.filter(function(c){ return c !== name; });
+    cfg.pinned = featured.filter(function(c){ return c !== name; });
     cfg.list.splice(cfg.list.indexOf(name), 1);
     /* gli estratti che la riconoscevano: usano la voce scelta, altrimenti ti chiedono */
     if(to){ cfg.alias[name] = to; catMoveAll(name, to); }
@@ -2044,7 +2048,82 @@
       if(EXPENSE_CATEGORIES.indexOf(pick) >= 0) sel.value = pick;
     });
   }
+  /* ---------- trascinare le voci: dentro e fuori dal primo piano, o riordinarle ---------- */
+  var drag = null;
+  async function pinCategory(name, pin, beforeName){
+    var list = featuredCats().filter(function(c){ return c !== name; });
+    if(pin){
+      var at = beforeName ? list.indexOf(beforeName) : -1;
+      if(at < 0) list.push(name); else list.splice(at, 0, name);
+    }
+    catStore().pinned = list;
+    renderPlan();
+    await saveAccounts();
+  }
+  function dragZone(y){
+    /* sopra l'inizio dell'elenco "Budget per voce" è primo piano, sotto è elenco */
+    var listTop = document.getElementById('planBudgets').closest('.plan-block').getBoundingClientRect().top;
+    var feat = document.getElementById('planFeatured').getBoundingClientRect();
+    if(y >= listTop) return 'list';
+    return y < feat.bottom + 24 ? 'feat' : null;
+  }
+  function dragPaint(){
+    if(!drag) return;
+    drag.ghost.style.top = (drag.y - 22) + 'px';
+    var z = dragZone(drag.y);
+    document.getElementById('planFeatured').classList.toggle('drop-on', z === 'feat');
+    document.getElementById('planBudgets').classList.toggle('drop-on', z === 'list');
+  }
+  function dragScroll(){
+    if(!drag) return;
+    var h = window.innerHeight, step = drag.y < 90 ? -12 : (drag.y > h - 130 ? 12 : 0);
+    if(step && drag.moved){ window.scrollBy(0, step); dragPaint(); }
+    drag.raf = requestAnimationFrame(dragScroll);
+  }
+  function dragEnd(e){
+    if(!drag) return;
+    var d = drag; drag = null;
+    cancelAnimationFrame(d.raf);
+    d.ghost.remove();
+    document.removeEventListener('pointermove', dragMove);
+    document.removeEventListener('pointerup', dragEnd);
+    document.removeEventListener('pointercancel', dragEnd);
+    ['planFeatured','planBudgets'].forEach(function(id){ document.getElementById(id).classList.remove('drop-on'); });
+    if(e.type !== 'pointerup' || !d.moved) return;
+    var z = dragZone(e.clientY);
+    if(z === 'feat'){
+      var before = null;
+      [].some.call(document.querySelectorAll('#planFeatured .plan-row'), function(row){
+        var r = row.getBoundingClientRect(), g = row.querySelector('[data-cat-drag]');
+        if(e.clientY < r.top + r.height / 2 && g){ before = g.getAttribute('data-cat-drag'); return true; }
+        return false;
+      });
+      if(before !== d.name) pinCategory(d.name, true, before);
+    } else if(z === 'list' && featuredCats().indexOf(d.name) >= 0) pinCategory(d.name, false);
+  }
+  function dragMove(e){
+    if(!drag) return;
+    drag.y = e.clientY;
+    if(Math.abs(e.clientY - drag.startY) > 6) drag.moved = true;
+    dragPaint();
+  }
+  function dragStart(e){
+    var grip = e.target.closest('[data-cat-drag]');
+    if(!grip || drag || e.button > 0) return;
+    e.preventDefault();
+    var name = grip.getAttribute('data-cat-drag');
+    var ghost = document.createElement('div');
+    ghost.className = 'plan-ghost'; ghost.textContent = '⠿ ' + name;
+    document.body.appendChild(ghost);
+    drag = { name: name, ghost: ghost, y: e.clientY, startY: e.clientY, moved: false, raf: 0 };
+    document.addEventListener('pointermove', dragMove);
+    document.addEventListener('pointerup', dragEnd);
+    document.addEventListener('pointercancel', dragEnd);
+    dragPaint();
+    drag.raf = requestAnimationFrame(dragScroll);
+  }
   function initPlan(){
+    document.getElementById('page-piano').addEventListener('pointerdown', dragStart);
     document.getElementById('catAddInline').addEventListener('click', function(){ openCatFromForm(true); });
     document.getElementById('catEditInline').addEventListener('click', function(){ openCatFromForm(false); });
     document.getElementById('btnNewCat').addEventListener('click', function(){ openCat(null); });

@@ -149,6 +149,9 @@
   .plan-name{font-size:14px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .plan-row input,.plan-save-row input,.plan-save-row select{width:100%;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px;color:var(--ink);font-family:var(--font-mono);text-align:right;}
   .plan-row input:focus{border-color:var(--gold);outline:none;}
+  .plan-head{display:flex;align-items:center;gap:6px;min-width:0;}
+  .plan-edit{border:none;background:none;color:var(--ink-faint);font-size:14px;padding:4px 8px;cursor:pointer;flex:none;}
+  .cat-delete{border:1px solid var(--expense);background:none;color:var(--expense);border-radius:8px;padding:9px 14px;font-size:13.5px;cursor:pointer;margin:4px 0 10px;width:100%;}
   .plan-meta{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink-soft);font-family:var(--font-mono);}
   .plan-meta .over{color:var(--expense);font-weight:600;}
   .plan-meta .left{color:var(--income);}
@@ -790,6 +793,7 @@
       <section class="plan-block">
         <h3>Budget per voce</h3>
         <div id="planBudgets"></div>
+        <div class="acc-new"><button type="button" class="acc-new-btn" id="btnNewCat">＋ Nuova voce</button></div>
       </section>
     </div>
 
@@ -1007,6 +1011,34 @@
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="catOverlay">
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="catTitle">
+    <div class="modal-handle"></div>
+    <h3 id="catTitle">Voce di budget</h3>
+    <form id="catForm">
+      <div class="field">
+        <label for="catName">Nome della voce</label>
+        <input type="text" id="catName" maxlength="40" autocomplete="off" placeholder="es. Animali">
+      </div>
+      <div class="field">
+        <label for="catBudget">Budget al mese (€)</label>
+        <input type="number" id="catBudget" step="0.01" min="0" inputmode="decimal" placeholder="0">
+      </div>
+      <p class="page-note" id="catNote"></p>
+      <div class="field" id="catMoveField" hidden>
+        <label for="catMove">Sposta i suoi movimenti in</label>
+        <select id="catMove"></select>
+      </div>
+      <p class="form-error" id="catError" style="display:none"></p>
+      <button type="button" class="cat-delete" id="catDelete">Elimina voce</button>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="catCancel">Annulla</button>
+        <button type="submit" class="btn-solid">Salva</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="confirmOverlay">
   <div class="confirm-sheet">
     <p id="confirmMessage"></p>
@@ -1088,7 +1120,26 @@
   var BASE_ACCOUNTS = ['BCC','BBVA','Contanti','Arangio','Traderepublic','Wise','PuPrime','Revolut','RevPoints','Buddybank','PayPal','ING','Generali','Amex'];
   var ACCOUNTS = BASE_ACCOUNTS.slice();
   /* i conti creati da te (con "Nuovo conto") stanno in settings.customAccounts, salvati su Drive */
+  /* voci di spesa modificabili dal Piano: settings.categories = { list, alias: {vecchio: nuovo}, colors } */
+  var BASE_EXPENSE_CATEGORIES = EXPENSE_CATEGORIES.slice();
+  var NEW_CAT_COLORS = ['#2C7A7B','#9C4221','#6B46C1','#2B6CB0','#97266D','#5F7A1F','#B7791F','#4A5568'];
+  function catConfig(){ return (state.settings && state.settings.categories) || null; }
+  function syncCategories(){
+    var cfg = catConfig();
+    var list = cfg && Array.isArray(cfg.list) && cfg.list.length ? cfg.list : BASE_EXPENSE_CATEGORIES;
+    EXPENSE_CATEGORIES.length = 0;
+    list.forEach(function(c){ if(c && EXPENSE_CATEGORIES.indexOf(c) < 0) EXPENSE_CATEGORIES.push(c); });
+    var colors = (cfg && cfg.colors) || {};
+    Object.keys(colors).forEach(function(c){ CATEGORY_COLORS[c] = colors[c]; });
+  }
+  /* nome attuale di una voce che il lettore degli estratti conosce col nome vecchio */
+  function catName(c){
+    var alias = (catConfig() && catConfig().alias) || {};
+    for(var i = 0; i < 30 && Object.prototype.hasOwnProperty.call(alias, c); i++) c = alias[c];
+    return c;
+  }
   function syncAccounts(){
+    syncCategories();
     var custom = (state.settings && Array.isArray(state.settings.customAccounts)) ? state.settings.customAccounts : [];
     ACCOUNTS.length = 0;
     BASE_ACCOUNTS.concat(custom).forEach(function(a){ if(a && ACCOUNTS.indexOf(a) < 0) ACCOUNTS.push(a); });
@@ -1838,7 +1889,8 @@
       var bud = (+p.budgets[c] || 0) * nMonths, spent = a.out[c] || 0, left = bud - spent;
       var pct = bud > 0 ? Math.max(0, Math.min(100, spent / bud * 100)) : (spent > 0 ? 100 : 0);
       var cls = spent > bud + 0.004 ? 'over' : (pct >= 80 ? 'warn' : '');
-      return '<div class="plan-row' + (p.budgets[c] || spent ? '' : ' zero') + '"><span class="plan-name">' + escapeHtml(c) + '</span>' +
+      return '<div class="plan-row' + (p.budgets[c] || spent ? '' : ' zero') + '"><span class="plan-head"><span class="plan-name">' + escapeHtml(c) + '</span>' +
+        (EXPENSE_CATEGORIES.indexOf(c) >= 0 ? '<button type="button" class="plan-edit" data-cat-edit="' + escapeHtml(c) + '" aria-label="Modifica la voce ' + escapeHtml(c) + '">✎</button>' : '') + '</span>' +
         '<input type="number" step="10" min="0" inputmode="decimal" data-plan-bud="' + escapeHtml(c) + '" value="' + (+p.budgets[c] || 0) + '" aria-label="Budget ' + escapeHtml(c) + '">' +
         '<div class="plan-bar"><i class="' + cls + '" style="width:' + pct.toFixed(1) + '%"></i></div>' +
         '<div class="plan-meta"><span>speso ' + fmtEUR(spent) + '</span><span class="' + (left < -0.004 ? 'over' : 'left') + '">' + (left < -0.004 ? 'sforato di ' + fmtEUR(-left) : 'restano ' + fmtEUR(left)) + '</span></div></div>';
@@ -1847,7 +1899,120 @@
       '<div class="plan-total-row"><span>Totale reale ' + (viewAll ? 'nel periodo' : 'del mese') + '</span><b class="' + (totReal > totBud + 0.004 ? 'neg' : '') + '">' + fmtEUR(totReal) + '</b></div>' +
       '<div class="plan-total-note">Spese ' + fmtEUR(outReal) + ' + accantonato ' + fmtEUR(a.saved) + (totBud - totReal >= -0.004 ? ' · restano ' + fmtEUR(totBud - totReal) : ' · oltre il budget di ' + fmtEUR(totReal - totBud)) + '</div></div>';
   }
+  /* ---------- aggiungere, rinominare, eliminare le voci ---------- */
+  var editingCat = null, catDeleteArmed = false;
+  function catUse(name){
+    return {
+      tx: state.transactions.filter(function(t){ return t.type === 'expense' && t.category === name; }),
+      rec: (state.recurring || []).filter(function(r){ return r.type !== 'income' && r.category === name; })
+    };
+  }
+  function catShowError(msg){
+    var e = document.getElementById('catError');
+    e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none';
+  }
+  function openCat(name){
+    editingCat = name; catDeleteArmed = false;
+    var u = name ? catUse(name) : null;
+    document.getElementById('catTitle').textContent = name ? 'Modifica voce' : 'Nuova voce';
+    document.getElementById('catName').value = name || '';
+    document.getElementById('catBudget').value = name ? (+getPlan().budgets[name] || 0) : '';
+    document.getElementById('catNote').textContent = !name ? 'La trovi anche quando registri una spesa.' :
+      (u.tx.length || u.rec.length ? 'Ha ' + u.tx.length + (u.tx.length === 1 ? ' movimento' : ' movimenti') +
+        (u.rec.length ? ' e ' + u.rec.length + (u.rec.length === 1 ? ' spesa ricorrente' : ' spese ricorrenti') : '') +
+        '. Se la rinomini passano tutti al nome nuovo.' : 'Nessun movimento registrato in questa voce.');
+    document.getElementById('catMoveField').hidden = true;
+    var del = document.getElementById('catDelete');
+    del.hidden = !name; del.textContent = 'Elimina voce';
+    catShowError('');
+    document.getElementById('catOverlay').classList.remove('hidden');
+    if(!name) document.getElementById('catName').focus();
+  }
+  function closeCat(){ document.getElementById('catOverlay').classList.add('hidden'); editingCat = null; }
+  function catStore(){
+    state.settings = state.settings || {};
+    var cfg = state.settings.categories || {};
+    cfg.list = EXPENSE_CATEGORIES.slice(); cfg.alias = cfg.alias || {}; cfg.colors = cfg.colors || {};
+    state.settings.categories = cfg;
+    return cfg;
+  }
+  function catMoveAll(from, to){
+    var u = catUse(from);
+    u.tx.forEach(function(t){ t.category = to; });
+    u.rec.forEach(function(r){ r.category = to; });
+  }
+  async function catPersist(p, msg){
+    clearTimeout(planTimer);
+    state.settings.plan = p;
+    syncCategories();
+    txF.cat = '';
+    await saveAccounts();
+    closeCat();
+    renderAll();
+    showToast(msg);
+  }
+  async function catSave(){
+    var name = document.getElementById('catName').value.replace(/\s+/g, ' ').trim();
+    var txt = document.getElementById('catBudget').value.trim();
+    var bud = txt === '' ? 0 : parseFloat(txt.replace(',', '.'));
+    if(!name) return catShowError('Scrivi il nome della voce.');
+    if(isNaN(bud) || bud < 0) return catShowError('Budget non valido.');
+    var low = name.toLowerCase();
+    var taken = EXPENSE_CATEGORIES.concat(INCOME_CATEGORIES, ['Giroconto', 'Ricarica conto esterno', 'Accantonamento'])
+      .some(function(c){ return c !== editingCat && c.toLowerCase() === low; });
+    if(taken || /^[rt]:/i.test(name) || name in {}) return catShowError('Questo nome è già usato, scegline un altro.');
+    var p = getPlan(), old = editingCat, cfg = catStore();
+    delete cfg.alias[name];
+    if(!old){
+      cfg.list.push(name);
+      if(!CATEGORY_COLORS[name]) cfg.colors[name] = NEW_CAT_COLORS[cfg.list.length % NEW_CAT_COLORS.length];
+    } else if(old !== name){
+      cfg.list[cfg.list.indexOf(old)] = name;
+      cfg.colors[name] = CATEGORY_COLORS[old] || '#55524A';
+      cfg.alias[old] = name;
+      catMoveAll(old, name);
+      delete p.budgets[old];
+    }
+    p.budgets[name] = r2(bud);
+    await catPersist(p, old ? 'Voce aggiornata.' : 'Voce aggiunta.');
+  }
+  async function catRemove(){
+    var name = editingCat;
+    if(!name) return;
+    if(EXPENSE_CATEGORIES.length < 2) return catShowError('Deve restare almeno una voce.');
+    var u = catUse(name), used = u.tx.length || u.rec.length;
+    var del = document.getElementById('catDelete');
+    if(!catDeleteArmed){
+      catDeleteArmed = true;
+      del.textContent = 'Conferma eliminazione';
+      if(used){
+        var others = EXPENSE_CATEGORIES.filter(function(c){ return c !== name; });
+        document.getElementById('catMove').innerHTML = '<option value="">Scegli la voce…</option>' +
+          others.map(function(c){ return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('');
+        document.getElementById('catMoveField').hidden = false;
+      }
+      return;
+    }
+    var to = used ? document.getElementById('catMove').value : '';
+    if(used && !to) return catShowError('Scegli dove spostare i movimenti.');
+    var p = getPlan(), cfg = catStore();
+    cfg.list.splice(cfg.list.indexOf(name), 1);
+    /* gli estratti che la riconoscevano: usano la voce scelta, altrimenti ti chiedono */
+    if(to){ cfg.alias[name] = to; catMoveAll(name, to); }
+    else cfg.alias[name] = cfg.list.indexOf('Imprevisti') >= 0 ? 'Imprevisti' : cfg.list[0];
+    delete p.budgets[name];
+    await catPersist(p, 'Voce eliminata.');
+  }
   function initPlan(){
+    document.getElementById('btnNewCat').addEventListener('click', function(){ openCat(null); });
+    document.getElementById('planBudgets').addEventListener('click', function(e){
+      var b = e.target.closest('[data-cat-edit]');
+      if(b) openCat(b.getAttribute('data-cat-edit'));
+    });
+    document.getElementById('catCancel').addEventListener('click', closeCat);
+    document.getElementById('catDelete').addEventListener('click', catRemove);
+    document.getElementById('catForm').addEventListener('submit', function(e){ e.preventDefault(); catSave(); });
+    document.getElementById('catOverlay').addEventListener('click', function(e){ if(e.target === this) closeCat(); });
     var page = document.getElementById('page-piano');
     page.addEventListener('change', function(e){
       var t = e.target, p = getPlan(), v = parseFloat(String(t.value).replace(',', '.'));
@@ -2788,12 +2953,13 @@
     var hv = history && key ? history[type + '|' + key] : null;
     if(hv){
       var isRefund = hv.indexOf('R:') === 0;
-      return { category: isRefund ? hv.slice(2) : hv, refund: isRefund, sure: true, candidates: [], from: 'storico' };
+      var past = isRefund ? hv.slice(2) : hv;
+      return { category: isRefund || type === 'expense' ? catName(past) : past, refund: isRefund, sure: true, candidates: [], from: 'storico' };
     }
     var text = stmtMerchant(desc) + ' ' + String(desc || '').toLowerCase();
     var rules = type === 'income' ? INCOME_RULES : CATEGORY_RULES;
     var hits = [];
-    rules.forEach(function(r){ if(r[1].test(text) && hits.indexOf(r[0]) < 0) hits.push(r[0]); });
+    rules.forEach(function(r){ var name = type === 'income' ? r[0] : catName(r[0]); if(r[1].test(text) && hits.indexOf(name) < 0) hits.push(name); });
     if(hits.length === 1) return { category: hits[0], sure: true, candidates: hits, from: 'nome' };
     return { category: '', sure: false, candidates: hits, from: hits.length ? 'ambiguo' : 'sconosciuto' };
   }
